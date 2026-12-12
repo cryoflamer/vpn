@@ -298,7 +298,7 @@ def test_rebar3_eunit(capfd):
             )
 
 
-def _run_gateway_ct(capfd, negative=False):
+def _run_gateway_ct(capfd, negative=False, tcp=False):
     """Native Common Test in a temporary writable project with offline deps."""
     root = Path(__file__).resolve().parents[1]
     env = os.environ.copy()
@@ -327,6 +327,10 @@ def _run_gateway_ct(capfd, negative=False):
                "--logdir=" + str(logs), "--verbose"]
         if negative:
             cmd.append("--case=controlled_failure")
+        if tcp:
+            cmd.append("--case=tcp_distribution")
+            env["ERL_EPMD_ADDRESS"] = "127.0.0.1"
+            env["ERL_FLAGS"] += " -kernel inet_dist_use_interface '{127,0,0,1}'"
         with capfd.disabled():
             result = subprocess.run(cmd, cwd=project, env=env,
                                     stdin=subprocess.DEVNULL, timeout=180)
@@ -345,3 +349,7 @@ def test_common_test(capfd):
 
 def test_common_test_negative(capfd):
     _run_gateway_ct(capfd, negative=True)
+
+
+def test_tcp_distribution(capfd):
+    _run_gateway_ct(capfd, tcp=True)
