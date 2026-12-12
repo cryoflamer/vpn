@@ -259,3 +259,40 @@ def test_eunit_full(capfd):
                 cwd=root, env=env, stdin=subprocess.DEVNULL,
                 check=True, timeout=600,
             )
+
+
+def test_rebar3_eunit(capfd):
+    """Use native rebar3 compilation and discovery with prebuilt offline apps."""
+    root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    env["ERL_FLAGS"] = "+S 2:2 +SDcpu 1 +SDio 1 +A 2"
+    env["REBAR_OFFLINE"] = "1"
+    env["OPENSSL3"] = shutil.which("openssl", path=env["PATH"])
+    deps = Path("/opt/vpn-otp-deps")
+    names = ("procket", "tunctl", "cowlib", "ranch", "cowboy", "kvs")
+    assert env["OPENSSL3"] and shutil.which("rebar3", path=env["PATH"])
+    with tempfile.TemporaryDirectory(prefix="vpn-rebar-") as directory:
+        work = Path(directory)
+        project = work / "vpn"
+        project.mkdir()
+        for name in ("src", "include", "test", "priv", "config"):
+            shutil.copytree(root / name, project / name)
+        shutil.copyfile(root / "rebar.config", project / "rebar.config")
+        # Prebuilt applications are installed as local checkout dependencies.
+        # Keep build output writable and leave the approved image unchanged.
+        checkouts = project / "_checkouts"
+        checkouts.mkdir()
+        for name in names:
+            source = deps / name
+            assert (source / "ebin" / (name + ".app")).is_file()
+            shutil.copytree(source, checkouts / name)
+        env["HOME"] = str(work / "home")
+        Path(env["HOME"]).mkdir()
+        env["ERL_LIBS"] = str(deps)
+        with capfd.disabled():
+            subprocess.run(
+                ["rebar3", "eunit", "--verbose"],
+                cwd=project, env=env, stdin=subprocess.DEVNULL,
+                check=True, timeout=600,
+            )
