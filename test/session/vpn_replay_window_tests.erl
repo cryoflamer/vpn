@@ -36,3 +36,12 @@ window_boundary_is_accepted_test() ->
     {error, duplicate, State3} = vpn_replay_window:check(13, State2),
     ?assertEqual(1, maps:get(duplicates, vpn_replay_window:info(State3))),
     ?assertEqual(20, maps:get(highest, vpn_replay_window:info(State3))).
+
+single_slot_window_rejects_previous_sequence_test() ->
+    {ok, State1} = vpn_replay_window:check(0, vpn_replay_window:new(1)),
+    {ok, State2} = vpn_replay_window:check(1, State1),
+    {error, too_old, State3} = vpn_replay_window:check(0, State2),
+    {error, duplicate, State4} = vpn_replay_window:check(1, State3),
+    ?assertEqual(#{size => 1, highest => 1, accepted => 2,
+                   duplicates => 1, too_old => 1},
+                 vpn_replay_window:info(State4)).
