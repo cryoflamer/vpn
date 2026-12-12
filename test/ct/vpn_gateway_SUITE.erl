@@ -83,8 +83,18 @@ tcp_distribution(_Config) ->
             Remote = erpc:call(Node, erlang, self, [], 5000),
             Node = node(Remote),
             Node = rpc:call(Node, erlang, node, [], 5000),
-            ok
-        after peer:stop(Peer)
+            pong = erpc:call(Node, net_adm, ping, [node()], 5000),
+            true = lists:member(node(), erpc:call(Node, erlang, nodes, [], 5000)),
+            true = erlang:monitor_node(Node, true),
+            peer:stop(Peer),
+            receive
+                {nodedown, Node} -> ok
+            after 5000 -> ct:fail(nodedown_timeout)
+            end,
+            false = lists:member(Node, nodes()),
+            true = erlang:monitor_node(Node, false),
+            ct:pal("TCP distribution: bidirectional RPC and nodedown verified")
+        after catch peer:stop(Peer)
         end
     after net_kernel:stop()
     end,
