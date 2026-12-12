@@ -330,6 +330,10 @@ def _run_gateway_ct(capfd, negative=False, tcp=False):
         if tcp:
             cmd.append("--case=tcp_distribution")
             env["ERL_EPMD_ADDRESS"] = "127.0.0.1"
+            epmd = "/usr/local/lib/erlang/bin/epmd"
+            subprocess.run([epmd, "-daemon", "-address", "127.0.0.1"],
+                           env=env, check=True, timeout=10)
+            subprocess.run([epmd, "-names"], env=env, check=True, timeout=10)
             env["ERL_FLAGS"] += " -kernel inet_dist_use_interface '{127,0,0,1}'"
         with capfd.disabled():
             result = subprocess.run(cmd, cwd=project, env=env,
