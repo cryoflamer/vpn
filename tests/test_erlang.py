@@ -156,7 +156,7 @@ def test_eunit_offline_control(capfd):
         "app/vpn_tests",
         "dynamic/vpn_dynamic_identity_factory_tests",
         "dynamic/vpn_dynamic_pair_tests",
-        "handshake/vpn_link_handshake_start_tests",
+        # Link startup requires the external tunctl/tuncer dependency.
         "peers/vpn_peer_allocator_tests",
         "peers/vpn_peer_registry_tests",
         "provisioning/vpn_provisioning_tests",
