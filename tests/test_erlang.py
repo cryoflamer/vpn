@@ -296,3 +296,52 @@ def test_rebar3_eunit(capfd):
                 cwd=project, env=env, stdin=subprocess.DEVNULL,
                 check=True, timeout=600,
             )
+
+
+def _run_gateway_ct(capfd, negative=False):
+    """Native Common Test in a temporary writable project with offline deps."""
+    root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    env["ERL_FLAGS"] = "+S 2:2 +SDcpu 1 +SDio 1 +A 2"
+    env["REBAR_OFFLINE"] = "1"
+    env["OPENSSL3"] = shutil.which("openssl", path=env["PATH"])
+    deps = Path("/opt/vpn-otp-deps")
+    env["ERL_LIBS"] = str(deps)
+    with tempfile.TemporaryDirectory(prefix="vpn-ct-") as directory:
+        work = Path(directory)
+        project = work / "vpn"
+        project.mkdir()
+        for name in ("src", "include", "test", "priv", "config"):
+            shutil.copytree(root / name, project / name)
+        shutil.copyfile(root / "rebar.config", project / "rebar.config")
+        checkouts = project / "_checkouts"
+        checkouts.mkdir()
+        for name in ("procket", "tunctl", "cowlib", "ranch", "cowboy", "kvs"):
+            shutil.copytree(deps / name, checkouts / name)
+        env["HOME"] = str(work / "home")
+        Path(env["HOME"]).mkdir()
+        logs = work / "ct-logs"
+        logs.mkdir()
+        cmd = ["rebar3", "ct", "--suite=test/ct/vpn_gateway_SUITE.erl",
+               "--logdir=" + str(logs), "--verbose"]
+        if negative:
+            cmd.append("--case=controlled_failure")
+        with capfd.disabled():
+            result = subprocess.run(cmd, cwd=project, env=env,
+                                    stdin=subprocess.DEVNULL, timeout=180)
+            reports = sorted(p.relative_to(logs).as_posix()
+                             for p in logs.rglob("*.html"))
+            print("CT_HTML_REPORTS:", len(reports), flush=True)
+            assert (logs / "index.html").is_file(), "CT HTML index missing"
+            print("CT_HTML_INDEX_BYTES:", (logs / "index.html").stat().st_size,
+                  flush=True)
+            result.check_returncode()
+
+
+def test_common_test(capfd):
+    _run_gateway_ct(capfd)
+
+
+def test_common_test_negative(capfd):
+    _run_gateway_ct(capfd, negative=True)
