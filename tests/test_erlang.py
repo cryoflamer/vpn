@@ -292,7 +292,9 @@ def test_rebar3_eunit(capfd):
         env["ERL_LIBS"] = str(deps)
         with capfd.disabled():
             subprocess.run(
-                ["rebar3", "eunit", "--verbose"],
+                ["rebar3", "eunit", "--verbose",
+                     "--module=" + ",".join(sorted(p.stem for p in
+                         (project / "test").rglob("*_tests.erl")))],
                 cwd=project, env=env, stdin=subprocess.DEVNULL,
                 check=True, timeout=600,
             )
