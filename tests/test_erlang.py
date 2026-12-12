@@ -138,3 +138,58 @@ def test_eunit_offline_identity(capfd):
                 cwd=root, env=env, stdin=subprocess.DEVNULL,
                 check=True, timeout=180,
             )
+
+
+# Control-plane tests using the repository's in-memory test projection store.
+def test_eunit_offline_control(capfd):
+    root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    env["ERL_FLAGS"] = "+S 2:2 +SDcpu 1 +SDio 1 +A 2"
+    erlc = shutil.which("erlc", path=env["PATH"])
+    erl = shutil.which("erl", path=env["PATH"])
+    openssl = shutil.which("openssl", path=env["PATH"])
+    assert erlc and erl and openssl, "OTP/OpenSSL tools missing"
+    env["OPENSSL3"] = openssl
+
+    tests = (
+        "app/vpn_tests",
+        "dynamic/vpn_dynamic_identity_factory_tests",
+        "dynamic/vpn_dynamic_pair_tests",
+        "handshake/vpn_link_handshake_start_tests",
+        "peers/vpn_peer_allocator_tests",
+        "peers/vpn_peer_registry_tests",
+        "provisioning/vpn_provisioning_tests",
+        "provisioning/vpn_runtime_config_resolver_tests",
+    )
+    # vpn_kvs requires an external header. Do not supply a stub.
+    sources = sorted(
+        p for p in (root / "src").rglob("*.erl")
+        if p.name != "vpn_kvs.erl"
+    )
+    sources.extend(sorted((root / "test/support").glob("*.erl")))
+    sources.extend(root / "test" / (name + ".erl") for name in tests)
+    suite = "[" + ",".join(name.rsplit("/", 1)[-1] for name in tests) + "]"
+    with tempfile.TemporaryDirectory(prefix="vpn-control-eunit-") as directory:
+        app = Path(directory) / "vpn-0.1.0"
+        ebin = app / "ebin"
+        ebin.mkdir(parents=True)
+        for name in ("certs", "examples", "test_identity"):
+            shutil.copytree(root / "priv" / name, app / "priv" / name)
+        shutil.copyfile(root / "src/vpn.app.src", ebin / "vpn.app")
+        with capfd.disabled():
+            subprocess.run(
+                [erlc, "-I", str(root / "include"), "-o", str(ebin),
+                 *map(str, sources)],
+                cwd=root, env=env, stdin=subprocess.DEVNULL,
+                check=True, timeout=120,
+            )
+            subprocess.run(
+                [
+                    erl, "-noshell", "-pa", str(ebin), "-eval",
+                    f"case eunit:test({suite}, [verbose]) of "
+                    "ok -> halt(0); _ -> halt(1) end.",
+                ],
+                cwd=root, env=env, stdin=subprocess.DEVNULL,
+                check=True, timeout=360,
+            )
