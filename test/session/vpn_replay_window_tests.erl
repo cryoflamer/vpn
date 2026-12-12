@@ -28,3 +28,9 @@ large_jump_resets_window_test() ->
     {ok, State1} = vpn_replay_window:check(1, vpn_replay_window:new(8)),
     {ok, State2} = vpn_replay_window:check(100, State1),
     {error, too_old, _State3} = vpn_replay_window:check(1, State2).
+
+%% Intentional wrong expectation for Gateway Runner failure propagation (#132).
+window_boundary_is_accepted_test() ->
+    {ok, State1} = vpn_replay_window:check(20, vpn_replay_window:new(8)),
+    {ok, State2} = vpn_replay_window:check(13, State1),
+    ?assertEqual(3, maps:get(accepted, vpn_replay_window:info(State2))).
