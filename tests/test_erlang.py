@@ -193,3 +193,69 @@ def test_eunit_offline_control(capfd):
                 cwd=root, env=env, stdin=subprocess.DEVNULL,
                 check=True, timeout=360,
             )
+
+
+def test_eunit_full(capfd):
+    """All repository EUnit modules against the immutable offline dependency layer."""
+    root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    env["ERL_FLAGS"] = "+S 2:2 +SDcpu 1 +SDio 1 +A 2"
+    env["ERL_LIBS"] = "/opt/vpn-otp-deps"
+    erlc = shutil.which("erlc", path=env["PATH"])
+    erl = shutil.which("erl", path=env["PATH"])
+    openssl = shutil.which("openssl", path=env["PATH"])
+    assert erlc and erl and openssl, "OTP/OpenSSL tools missing"
+    assert Path(env["ERL_LIBS"]).is_dir(), "Approved dependency layer missing"
+    env["OPENSSL3"] = openssl
+
+    sources = sorted((root / "src").rglob("*.erl"))
+    tests = sorted((root / "test").rglob("*_tests.erl"))
+    support = sorted((root / "test/support").glob("*.erl"))
+    names = [p.stem for p in tests]
+    assert len(names) >= 27 and len(names) == len(set(names))
+    assert all(name.isascii() and name.replace("_", "").isalnum()
+               and name[0].islower() for name in names)
+    suite = "[" + ",".join(names) + "]"
+
+    with tempfile.TemporaryDirectory(prefix="vpn-full-eunit-") as directory:
+        app = Path(directory) / "vpn-0.1.0"
+        ebin = app / "ebin"
+        ebin.mkdir(parents=True)
+        for name in ("certs", "examples", "test_identity"):
+            shutil.copytree(root / "priv" / name, app / "priv" / name)
+        shutil.copyfile(root / "src/vpn.app.src", ebin / "vpn.app")
+        behaviours = [
+            root / "src/projection/vpn_projection_store.erl",
+            root / "src/storage/vpn_kvs_transaction.erl",
+        ]
+        command = [erlc, "-pa", str(ebin), "-I", str(root / "include"),
+                   "-o", str(ebin)]
+        with capfd.disabled():
+            subprocess.run(
+                [erl, "-noshell", "-eval",
+                 '"27" = erlang:system_info(otp_release), '
+                 '{module,json} = code:ensure_loaded(json), '
+                 'lists:foreach(fun(A) -> ok = application:load(A) end, '
+                 '[kvs,procket,tunctl,cowlib,ranch,cowboy]), halt(0).'],
+                cwd=root, env=env, stdin=subprocess.DEVNULL,
+                check=True, timeout=30,
+            )
+            subprocess.run(
+                [*command, *map(str, behaviours)],
+                cwd=root, env=env, stdin=subprocess.DEVNULL,
+                check=True, timeout=60,
+            )
+            subprocess.run(
+                [*command, *map(str, [p for p in sources if p not in behaviours]
+                                     + support + tests)],
+                cwd=root, env=env, stdin=subprocess.DEVNULL,
+                check=True, timeout=120,
+            )
+            subprocess.run(
+                [erl, "-noshell", "-pa", str(ebin), "-eval",
+                 f"case eunit:test({suite}, [verbose]) of "
+                 "ok -> halt(0); _ -> halt(1) end."],
+                cwd=root, env=env, stdin=subprocess.DEVNULL,
+                check=True, timeout=600,
+            )
